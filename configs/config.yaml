@@ -1,0 +1,59 @@
+# ==============================================================================
+# Master Project Configuration - Late Delivery Prediction (Olist)
+# ==============================================================================
+
+project:
+  name: "ecommerce-late-deliveries"
+  description: "Predicting order late delivery probability at checkout time"
+  version: "1.0.0"
+  random_seed: 42
+
+paths:
+  raw_data_dir: "data/raw"
+  interim_data_dir: "data/interim"
+  processed_data_dir: "data/processed"
+  models_dir: "models"
+  reports_dir: "reports"
+  figures_dir: "reports/figures"
+
+raw_files:
+  orders: "data/raw/olist_orders_dataset.csv"
+  order_items: "data/raw/olist_order_items_dataset.csv"
+  order_payments: "data/raw/olist_order_payments_dataset.csv"
+  customers: "data/raw/olist_customers_dataset.csv"
+  products: "data/raw/olist_products_dataset.csv"
+  sellers: "data/raw/olist_sellers_dataset.csv"
+  geolocation: "data/raw/olist_geolocation_dataset.csv"
+  order_reviews: "data/raw/olist_order_reviews_dataset.csv"
+  category_translation: "data/raw/product_category_name_translation.csv"
+
+processed_files:
+  interim_base: "data/interim/orders_merged_base.parquet"
+  analytical_dataset: "data/processed/orders_analytical_dataset.parquet"
+  train: "data/processed/train.parquet"
+  test: "data/processed/test.parquet"
+
+target:
+  name: "is_late"
+  definition: "order_delivered_customer_date > order_estimated_delivery_date"
+  evaluation_filter: "order_status == 'delivered'"
+  positive_label: 1
+  negative_label: 0
+
+validation:
+  strategy: "chronological_split"
+  split_column: "order_purchase_timestamp"
+  # Cutoff dates: training until cutoff, testing after cutoff
+  train_end_date: "2018-05-01"
+  test_start_date: "2018-05-01"
+
+guardrails:
+  forbidden_features:
+    - "order_delivered_customer_date"
+    - "order_delivered_carrier_date"
+    - "review_score"
+    - "review_comment_message"
+    - "review_creation_date"
+    - "review_answer_timestamp"
+  granularity_key: "order_id"
+
