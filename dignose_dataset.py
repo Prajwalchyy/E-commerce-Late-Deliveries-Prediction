@@ -10,7 +10,7 @@ COMMON_SENTINELS = {
 
 # Regex patterns for fast type and format heuristics
 DATE_PATTERN = re.compile(r"^\d{4}[-/]\d{2}[-/]\d{2}")
-CURRENCY_PATTERN = re.compile(r"[$€£R\$]|,\d{2}")
+CURRENCY_PATTERN = re.compile(r"[$€£]|R\$|,\d{2}")
 SNAKE_CASE_PATTERN = re.compile(r"^[a-z0-9_]+$")
 
 
