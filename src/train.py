@@ -37,6 +37,8 @@ def train_champion_model(data_processed: Path = DATA_PROCESSED) -> tuple[ColumnT
         ],
         remainder="passthrough",
     )
+    preprocessor.set_output(transform="pandas")
+
     X_train_scaled = preprocessor.fit_transform(X_train)
     joblib.dump(preprocessor, data_processed / "preprocessor.joblib")
 
@@ -50,6 +52,7 @@ def train_champion_model(data_processed: Path = DATA_PROCESSED) -> tuple[ColumnT
 
     artifact = {
         "model": model,
+        "preprocessor": preprocessor,
         "threshold": OPERATIONAL_THRESHOLD,
     }
     joblib.dump(artifact, data_processed / "champion_model.joblib")

@@ -60,6 +60,12 @@ data/
 *.pkl
 *.model
 
+# Exported notebook figures
+notebooks/*.png
+
+# Streamlit secrets (never commit)
+.streamlit/secrets.toml
+
 # OS specific files
 .DS_Store
 Thumbs.db

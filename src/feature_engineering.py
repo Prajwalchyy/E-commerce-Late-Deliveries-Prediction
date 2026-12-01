@@ -27,9 +27,21 @@ IMMEDIATE_DROPS = [
     "primary_seller_zip",
 ]
 
-ORDERED_COLUMNS = [
+CATEGORICAL_COLUMNS = [
+    "customer_state",
+    "customer_region",
+    "primary_seller_state",
+    "seller_region",
+    "primary_category_macro",
+    "primary_payment_type",
+]
+
+TARGET_AND_SPLIT_COLUMNS = [
     "is_late",
     "order_purchase_timestamp",
+]
+
+FEATURE_COLUMNS = [
     "purchase_hour",
     "purchase_dayofweek",
     "purchase_month",
@@ -69,6 +81,8 @@ ORDERED_COLUMNS = [
     "has_voucher",
 ]
 
+ORDERED_COLUMNS = TARGET_AND_SPLIT_COLUMNS + FEATURE_COLUMNS
+
 
 def haversine_np(lat1: pd.Series, lon1: pd.Series, lat2: pd.Series, lon2: pd.Series) -> np.ndarray:
     """Compute vectorized great-circle distance in kilometers."""
@@ -77,11 +91,11 @@ def haversine_np(lat1: pd.Series, lon1: pd.Series, lat2: pd.Series, lon2: pd.Ser
     dlat = lat2_r - lat1_r
     dlon = lon2_r - lon1_r
     a = np.sin(dlat / 2.0) ** 2 + np.cos(lat1_r) * np.cos(lat2_r) * np.sin(dlon / 2.0) ** 2
-    return earth_radius_km * (2 * np.arcsin(np.sqrt(a)))
+    return earth_radius_km * (2 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0))))
 
 
-def build_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Transform merged 1-row-per-order base table into checkout-time model features."""
+def build_features(df: pd.DataFrame, include_target: bool = True) -> pd.DataFrame:
+    """Transform merged 1-row-per-order data into checkout-time model features."""
     df = df.copy()
     if "order_id" in df.columns:
         df = df.set_index("order_id")
@@ -130,28 +144,34 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
         df["primary_seller_lng"],
     ).round(2)
     df["is_same_state"] = (df["customer_state"] == df["primary_seller_state"]).astype(int)
-    df["customer_region"] = df["customer_state"].map(STATE_TO_REGION)
-    df["seller_region"] = df["primary_seller_state"].map(STATE_TO_REGION)
+    df["customer_region"] = df["customer_state"].map(STATE_TO_REGION).fillna("unknown")
+    df["seller_region"] = df["primary_seller_state"].map(STATE_TO_REGION).fillna("unknown")
     df["is_same_region"] = (df["customer_region"] == df["seller_region"]).astype(int)
 
     df = df.drop(
         columns=["customer_lat", "customer_lng", "primary_seller_lat", "primary_seller_lng"]
     )
 
-    # Operational stress & unit-economics ratios
-    df["required_delivery_speed_km_day"] = (
-        df["distance_km"] / df["estimated_lead_time_days"]
-    ).round(2)
-    df["seller_dispatch_slack_ratio"] = (
-        df["seller_dispatch_window_days"] / df["estimated_lead_time_days"]
-    ).round(4)
-    df["freight_ratio"] = (df["total_freight_value"] / df["total_payment_value"]).round(4)
-    df["freight_per_item"] = (df["total_freight_value"] / df["total_items"]).round(2)
-    df["weight_per_item_g"] = (df["total_weight_g"] / df["total_items"]).round(2)
-    df["package_density_g_cm3"] = (df["total_weight_g"] / df["total_volume_cm3"]).round(4)
-    df["freight_per_km"] = (df["total_freight_value"] / (df["distance_km"] + 1.0)).round(4)
+    # Operational stress & unit-economics ratios with zero-denominator guardrails
+    lead_time_safe = df["estimated_lead_time_days"].clip(lower=1e-6)
+    payment_safe = df["total_payment_value"].clip(lower=1e-6)
+    items_safe = df["total_items"].clip(lower=1)
+    volume_safe = df["total_volume_cm3"].clip(lower=1e-6)
 
-    return df[ORDERED_COLUMNS]
+    df["required_delivery_speed_km_day"] = (df["distance_km"] / lead_time_safe).round(2)
+    df["seller_dispatch_slack_ratio"] = (df["seller_dispatch_window_days"] / lead_time_safe).round(4)
+    df["freight_ratio"] = (df["total_freight_value"] / payment_safe).round(4)
+    df["freight_per_item"] = (df["total_freight_value"] / items_safe).round(2)
+    df["weight_per_item_g"] = (df["total_weight_g"] / items_safe).round(2)
+    df["package_density_g_cm3"] = (df["total_weight_g"] / volume_safe).round(4)
+    df["freight_per_km"] = (df["total_freight_value"] / (df["distance_km"].clip(lower=0.0) + 1.0)).round(4)
+
+    # Ensure categoricals are clean strings so OneHotEncoder never fails on NaN
+    for col in CATEGORICAL_COLUMNS:
+        df[col] = df[col].fillna("unknown").astype(str)
+
+    cols = ORDERED_COLUMNS if include_target else FEATURE_COLUMNS
+    return df[cols]
 
 
 def run_feature_engineering(
@@ -160,7 +180,7 @@ def run_feature_engineering(
 ) -> pd.DataFrame:
     """Load merged base dataset, engineer features, and export processed parquet."""
     df_base = pd.read_parquet(data_interim / "orders_merged_base.parquet")
-    df_features = build_features(df_base)
+    df_features = build_features(df_base, include_target=True)
     data_processed.mkdir(parents=True, exist_ok=True)
     df_features.to_parquet(data_processed / "orders_feature_engineered.parquet", index=True)
     return df_features

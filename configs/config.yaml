@@ -12,9 +12,9 @@ paths:
   raw_data_dir: "data/raw"
   interim_data_dir: "data/interim"
   processed_data_dir: "data/processed"
-  models_dir: "models"
-  reports_dir: "reports"
-  figures_dir: "reports/figures"
+  models_dir: "data/processed"
+  notebooks_dir: "notebooks"
+  src_dir: "src"
 
 raw_files:
   orders: "data/raw/olist_orders_dataset.csv"
@@ -29,9 +29,11 @@ raw_files:
 
 processed_files:
   interim_base: "data/interim/orders_merged_base.parquet"
-  analytical_dataset: "data/processed/orders_analytical_dataset.parquet"
+  feature_engineered: "data/processed/orders_feature_engineered.parquet"
   train: "data/processed/train.parquet"
   test: "data/processed/test.parquet"
+  preprocessor: "data/processed/preprocessor.joblib"
+  champion_model: "data/processed/champion_model.joblib"
 
 target:
   name: "is_late"
@@ -43,9 +45,10 @@ target:
 validation:
   strategy: "chronological_split"
   split_column: "order_purchase_timestamp"
-  # Cutoff dates: training until cutoff, testing after cutoff
-  train_end_date: "2018-05-01"
-  test_start_date: "2018-05-01"
+  test_size: 0.2
+  shuffle: false
+  cv_strategy: "TimeSeriesSplit"
+  cv_splits: 3
 
 guardrails:
   forbidden_features:
@@ -56,4 +59,3 @@ guardrails:
     - "review_creation_date"
     - "review_answer_timestamp"
   granularity_key: "order_id"
-

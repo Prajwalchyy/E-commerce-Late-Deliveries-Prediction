@@ -238,6 +238,13 @@ def clean_raw_datasets(data_raw: Path = DATA_RAW, data_interim: Path = DATA_INTE
     return cleaned
 
 
+def fast_group_mode(df: pd.DataFrame, key_col: str, val_col: str) -> pd.Series:
+    """Compute vectorized per-group mode matching pandas Series.mode().iloc[0] tie-breaking."""
+    counts = df.groupby([key_col, val_col], sort=False).size().reset_index(name="_count")
+    counts = counts.sort_values([key_col, "_count", val_col], ascending=[True, False, True])
+    return counts.drop_duplicates(key_col).set_index(key_col)[val_col]
+
+
 def integrate_tables(cleaned: dict[str, pd.DataFrame] | None = None, data_interim: Path = DATA_INTERIM) -> pd.DataFrame:
     """Aggregate 1-to-many tables by order_id and merge into a single 1-row-per-order base dataset."""
     if cleaned is None:
@@ -264,7 +271,7 @@ def integrate_tables(cleaned: dict[str, pd.DataFrame] | None = None, data_interi
         sellers[["seller_id", "seller_zip_code_prefix", "seller_city", "seller_state", "seller_lat", "seller_lng"]],
         on="seller_id",
         how="left",
-    )
+    ).sort_values(["order_id", "order_item_id"])
     orders_customer = orders.merge(
         customers[
             [
@@ -289,9 +296,11 @@ def integrate_tables(cleaned: dict[str, pd.DataFrame] | None = None, data_interi
             payment_splits_count=("payment_sequential", "count"),
             has_boleto=("payment_type", lambda x: int((x == "boleto").any())),
             has_voucher=("payment_type", lambda x: int((x == "voucher").any())),
-            primary_payment_type=("payment_type", lambda x: x.mode().iloc[0] if not x.mode().empty else x.iloc[0]),
         )
         .reset_index()
+    )
+    payments_summary["primary_payment_type"] = payments_summary["order_id"].map(
+        fast_group_mode(order_payments, "order_id", "payment_type")
     )
 
     items_summary = (
@@ -306,7 +315,6 @@ def integrate_tables(cleaned: dict[str, pd.DataFrame] | None = None, data_interi
             max_weight_g=("product_weight_g", "max"),
             total_volume_cm3=("product_volume_cm3", "sum"),
             latest_shipping_limit_date=("shipping_limit_date", "max"),
-            primary_category_macro=("category_macro", lambda x: x.mode().iloc[0] if not x.mode().empty else "other"),
             primary_seller_state=("seller_state", "first"),
             primary_seller_city=("seller_city", "first"),
             primary_seller_zip=("seller_zip_code_prefix", "first"),
@@ -314,6 +322,11 @@ def integrate_tables(cleaned: dict[str, pd.DataFrame] | None = None, data_interi
             primary_seller_lng=("seller_lng", "first"),
         )
         .reset_index()
+    )
+    items_summary["primary_category_macro"] = (
+        items_summary["order_id"]
+        .map(fast_group_mode(order_items_products_seller, "order_id", "category_macro"))
+        .fillna("other")
     )
 
     merged = (
