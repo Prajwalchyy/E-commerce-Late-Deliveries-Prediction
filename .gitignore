@@ -46,13 +46,17 @@ venv.bak/
 
 # Markdown documentation / notes / guides (strictly excluded per user rule)
 *.md
+!README.md
 
 # Reference guides and external challenge folders
 challenges/
 guide/
 
-# Data directory (raw CSVs, interim/processed datasets, zip archives)
-data/
+# Data directory (keep only empty data/raw/ folder via .gitkeep; ignore all CSVs, interim, processed, zip)
+data/*
+!data/raw/
+data/raw/*
+!data/raw/.gitkeep
 
 # Serialized models and large binary artifacts
 *.parquet
